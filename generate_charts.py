@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""매일 아침 6개 자산의 주봉 차트를 생성해 텔레그램으로 전송."""
+"""매일 아침 watchlist.txt 의 자산 주봉 차트를 생성해 텔레그램으로 전송."""
 import math
 import os
 import io
@@ -80,8 +80,7 @@ def make_candles(ax, df):
     ax.legend(loc="upper left", fontsize=8, framealpha=0.6)
 
 
-def build_figure():
-    assets = load_watchlist()
+def build_figure(assets):
     n = len(assets)
     ncols = 2 if n <= 8 else 3      # 8개 이하는 2열, 많으면 3열
     nrows = math.ceil(n / ncols)
@@ -101,7 +100,9 @@ def build_figure():
             last = _scalar(df["Close"].iloc[-1])
             prev = _scalar(df["Close"].iloc[-2])
             pct = (last / prev - 1) * 100
-            ax.set_title(f"{name}   {last:,.1f}  ({pct:+.2f}%)", fontsize=11)
+            # 금리처럼 값이 작은 지표는 소수 둘째 자리까지 보여준다
+            fmt = ",.2f" if abs(last) < 100 else ",.1f"
+            ax.set_title(f"{name}   {last:{fmt}}  ({pct:+.2f}%)", fontsize=11)
             ax.xaxis.set_major_formatter(mdates.DateFormatter("%y/%m"))
             ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
             ax.grid(alpha=0.25)
@@ -119,11 +120,17 @@ def build_figure():
     return buf
 
 
-def send_telegram(image_buf):
+def short_name(name: str) -> str:
+    """'금 (Gold)' -> '금' — 캡션은 괄호 앞부분만 쓴다."""
+    return name.partition("(")[0].strip() or name
+
+
+def send_telegram(image_buf, assets):
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = os.environ["TELEGRAM_CHAT_ID"]
     url = f"https://api.telegram.org/bot{bot_token}/sendPhoto"
-    caption = f"📊 오늘의 주봉 차트\n금 · 은 · 비트코인 · 나스닥 · S&P500 · 코스피"
+    names = " · ".join(short_name(name) for _, name in assets)
+    caption = f"📊 오늘의 주봉 차트\n{names}"
     r = requests.post(
         url,
         data={"chat_id": chat_id, "caption": caption},
@@ -143,5 +150,6 @@ if __name__ == "__main__":
         except Exception:
             continue
     plt.rcParams["axes.unicode_minus"] = False
-    img = build_figure()
-    send_telegram(img)
+    assets = load_watchlist()
+    img = build_figure(assets)
+    send_telegram(img, assets)
