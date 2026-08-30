@@ -37,7 +37,26 @@ def fetch_weekly(ticker: str):
     # 첫 번째 레벨(Open/High/Low/Close)만 남겨 평탄화한다.
     if isinstance(df.columns, __import__("pandas").MultiIndex):
         df.columns = df.columns.get_level_values(0)
-    return df.dropna()
+    return _sanitize(df.dropna())
+
+
+def _sanitize(df):
+    """야후가 이따금 섞어 보내는 엉뚱한 값을 고친다.
+
+    ^TNX 최근 주봉이 Close 4.72 인데 Low 0.0 으로 오는 식이다. 이런 봉이
+    하나만 있어도 y축이 0까지 늘어나 실제 등락이 납작해진다. 최신 봉일 수
+    있으니 버리지 않고, 성한 값으로 고가·저가를 되돌린다.
+    """
+    df = df.copy()
+    for col in ("Open", "High", "Low", "Close"):
+        df[col] = df[col].astype(float)
+    # 시가·종가가 깨진 봉은 고칠 근거가 없으니 버린다
+    df = df[(df["Open"] > 0) & (df["Close"] > 0)]
+    body_hi = df[["Open", "Close"]].max(axis=1)
+    body_lo = df[["Open", "Close"]].min(axis=1)
+    df["High"] = df["High"].where(df["High"] >= body_hi, body_hi)
+    df["Low"] = df["Low"].where((df["Low"] > 0) & (df["Low"] <= body_lo), body_lo)
+    return df
 
 
 def _scalar(v):
@@ -78,6 +97,13 @@ def make_candles(ax, df):
             ax.plot(x, ma.values, color=mcolor, linewidth=1.3,
                     label=label, zorder=3)
     ax.legend(loc="upper left", fontsize=8, framealpha=0.6)
+
+    # y축을 실제 고가·저가 범위에 맞춘다. 금리처럼 변동 폭이 좁은 지표는
+    # 자동 범위로 두면 등락이 눌려 보인다.
+    lo, hi = float(df["Low"].min()), float(df["High"].max())
+    span = hi - lo
+    pad = span * 0.08 if span > 0 else max(abs(hi) * 0.05, 1e-6)
+    ax.set_ylim(lo - pad, hi + pad)
 
 
 def build_figure(assets):
