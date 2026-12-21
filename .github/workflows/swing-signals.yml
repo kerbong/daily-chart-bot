@@ -11,6 +11,10 @@ on:
         description: "텔레그램으로 보내지 않고 결과 파일만 만들기"
         type: boolean
         default: false
+      review:
+        description: "기준 점검: 지난 1년을 지금 기준으로 다시 계산한 성적표만 만들기 (보내지 않음)"
+        type: boolean
+        default: false
   pull_request:           # 코드 고칠 때 시험 실행 (보내지 않고 결과 파일만)
     paths:
       - swing_signals.py
@@ -60,12 +64,13 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           BACKFILL_DAYS: ${{ github.event_name == 'pull_request' && '120' || '' }}
           DRY_RUN_PRINT_IMAGE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
-          DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '1' || '0' }}
+          DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run || inputs.review) && '1' || '0' }}
+          REVIEW: ${{ inputs.review && '1' || '0' }}
         run: python swing_signals.py
 
       # 시험 실행 기록은 진짜 기록에 섞지 않는다.
       - name: Save signal history
-        if: github.event_name != 'pull_request' && !inputs.dry_run
+        if: github.event_name != 'pull_request' && !inputs.dry_run && !inputs.review
         uses: actions/cache/save@v4
         with:
           path: state
