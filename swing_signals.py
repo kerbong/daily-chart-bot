@@ -657,13 +657,18 @@ def save_history(h: pd.DataFrame, keep_days: int) -> None:
     h.to_csv(HISTORY_PATH, index=False)
 
 
-def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> list[dict]:
-    """첫 실행 때 지난 기간 등급을 다시 계산한다 (국내 토론방 분위기는 빠짐)."""
+def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date,
+             assets: list[dict] | None = None) -> list[dict]:
+    """첫 실행 때(또는 새로 넣은 대상에 대해) 지난 기간 등급을 다시 계산한다.
+
+    국내 토론방·유튜브 분위기는 과거 값을 구할 수 없어 빠진다.
+    """
     rows = []
+    assets = cfg["assets"] if assets is None else assets
     days = int(os.environ.get("BACKFILL_DAYS") or cfg["general"]["backfill_days"])
     for back in range(days, 0, -1):
         day = today - dt.timedelta(days=back)
-        for a in cfg["assets"]:
+        for a in assets:
             df = prices.get(a["key"])
             if df is None:
                 continue
@@ -1018,8 +1023,14 @@ def main() -> int:
     if history.empty:
         history = pd.DataFrame(backfill(cfg, prices, index_sent, today), columns=HIST_COLS)
         notes.append("첫 실행이라 지난 기록은 다시 계산한 값이며, 국내 토론방 분위기는 빠져 있음")
-    elif (history["source"] == "backfill").any():
-        notes.append("기록 앞부분 일부는 다시 계산한 값이며, 국내 토론방 분위기는 빠져 있음")
+    else:
+        new_assets = [a for a in cfg["assets"] if a["key"] not in set(history["key"])]
+        if new_assets:   # 새로 넣은 대상은 그 대상만 지난 기록을 채운다
+            history = pd.concat([history, pd.DataFrame(
+                backfill(cfg, prices, index_sent, today, new_assets), columns=HIST_COLS)],
+                ignore_index=True)
+        if (history["source"] == "backfill").any():
+            notes.append("기록 앞부분 일부는 다시 계산한 값이며, 국내 토론방 분위기는 빠져 있음")
     history = history[history["date"] != today]
 
     # 4) 유튜브 댓글 (키가 있을 때만)
