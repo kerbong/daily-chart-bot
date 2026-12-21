@@ -564,7 +564,7 @@ def sentiment_text(idx: dict | None, crowd: dict | None, short: bool = False) ->
     if idx:
         lab = idx["short"] if short else idx["label"]
         bits.append(f"{lab} {idx['value']:.0f} ({_mood(idx['value'])})")
-    if crowd and crowd.get("neg_ratio") is not None:
+    if crowd and crowd.get("neg_ratio") is not None and (crowd.get("enough") or not short):
         if short:
             txt = f"댓글 비관 {crowd['neg_ratio']:.0%}"
         else:
@@ -572,7 +572,9 @@ def sentiment_text(idx: dict | None, crowd: dict | None, short: bool = False) ->
         if not crowd.get("enough"):
             txt += " (부족)" if short else " (글 수 부족, 점수 제외)"
         bits.append(txt)
-    return " · ".join(bits) if bits else "심리 자료 없음"
+    if not bits:
+        return "심리 자료 없음"
+    return ("\n" if short else " · ").join(bits)
 
 
 # ════════════════════════════════════════════════════════════
@@ -672,7 +674,7 @@ def summary_png(results: list[dict], history: pd.DataFrame, cfg: dict,
     ax.set_ylim(0, n + 1.2)
     ax.text(0, n + 0.85, f"역발상 스윙 신호  ·  {today:%Y-%m-%d} ({'월화수목금토일'[today.weekday()]})",
             fontsize=16, fontweight="bold", va="center")
-    heads = [(2, "대상"), (24, "매수"), (41, "매도"), (58, "주봉 RSI"), (70, "심리"), (92, "어제 대비")]
+    heads = [(2, "대상"), (24, "매수"), (41, "매도"), (58, "주봉 RSI"), (68, "심리"), (92, "어제 대비")]
     for x, t in heads:
         ax.text(x, n + 0.2, t, fontsize=10, color="#607d8b", va="center")
     for i, r in enumerate(results):
@@ -686,7 +688,8 @@ def summary_png(results: list[dict], history: pd.DataFrame, cfg: dict,
                     color="white" if g == 2 else "#263238", fontweight="bold")
         ax.text(58, y, f"{r['rsi']:.0f}" if r.get("rsi") is not None else "-",
                 fontsize=12, va="center")
-        ax.text(70, y, r.get("sent_short", "-"), fontsize=9.5, va="center", color="#37474f")
+        ax.text(68, y, r.get("sent_short", "-"), fontsize=9.5, va="center", color="#37474f",
+                linespacing=1.3)
         ax.text(92, y, r.get("change", "그대로"), fontsize=10, va="center",
                 color="#d84315" if r.get("change", "그대로") != "그대로" else "#90a4ae",
                 fontweight="bold" if r.get("change", "그대로") != "그대로" else "normal")
