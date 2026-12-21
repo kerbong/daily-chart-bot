@@ -67,6 +67,16 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
         return tomllib.load(f)
 
 
+def asset_cfg(cfg: dict, asset: dict) -> dict:
+    """대상별로 [buy]·[sell] 기준을 덮어쓴 설정 (대상 표에 buy = {...} 로 적은 값)."""
+    if not asset.get("buy") and not asset.get("sell"):
+        return cfg
+    out = dict(cfg)
+    out["buy"] = {**cfg["buy"], **asset.get("buy", {})}
+    out["sell"] = {**cfg["sell"], **asset.get("sell", {})}
+    return out
+
+
 def market_of(ticker: str) -> str:
     """'kr' | 'us' | 'crypto' — 오후 2시 반 기준으로 어느 날 종가까지 쓸지 정할 때 쓴다."""
     if ticker.startswith("^K") or ticker.endswith((".KS", ".KQ")):
@@ -579,6 +589,16 @@ def score_asset(pf: dict, idx: dict | None, crowd: dict | None, cfg: dict,
     buy_g, sell_g = _grade(buy_score, b), _grade(sell_score, s)
     br, sr = list(br), list(sr)
 
+    # 추천 이상은 'RSI'와 '심리'가 둘 다 맞아야 (값이 true 일 때)
+    rsi_b = any("주봉 RSI" in txt for _, txt in buy_pts)
+    rsi_s = any("주봉 RSI" in txt for _, txt in sell_pts)
+    if b.get("require_both") and buy_g > 0 and not (rsi_b and bp > 0):
+        buy_g = 0
+        br.append("주봉 RSI와 심리가 둘 다 맞아야 추천 (지금은 한쪽만)")
+    if s.get("require_both") and sell_g > 0 and not (rsi_s and sp > 0):
+        sell_g = 0
+        sr.append("주봉 RSI와 심리가 둘 다 맞아야 추천 (지금은 한쪽만)")
+
     # ── 떨어지는 칼날 막기: 돌아서는 신호가 있어야 강력추천 ──────────
     tc = cfg.get("turn", {})
     if tc.get("enabled", True):
@@ -688,7 +708,7 @@ def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date,
                 past_v = vs[vs.index < pd.Timestamp(day)]
                 if len(past_v):
                     vol = float(past_v.iloc[-1])
-            sc = score_asset(pf, sent, None, cfg, vol)
+            sc = score_asset(pf, sent, None, asset_cfg(cfg, a), vol)
             rows.append({"date": day, "key": a["key"], "buy": sc["buy"], "sell": sc["sell"],
                          "buy_score": sc["buy_score"], "sell_score": sc["sell_score"],
                          "rsi": round(pf["rsi"], 2),
@@ -958,7 +978,54 @@ def tg_send(method: str, data: dict, files: dict | None = None) -> None:
 # ════════════════════════════════════════════════════════════
 # 실행
 # ════════════════════════════════════════════════════════════
-def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> str:
+def grade_heatmap(ax, h: pd.DataFrame, assets: list[dict], dates: list, title: str) -> None:
+    """등급 색깔 칸 (매수 강력 빨강 … 매도 강력 파랑)."""
+    keys = [a["key"] for a in assets]
+    grid = np.full((len(keys), len(dates)), np.nan)
+    pos = {d: i for i, d in enumerate(dates)}
+    for _, row in h.iterrows():
+        if row["key"] in keys and row["date"] in pos:
+            grid[keys.index(row["key"]), pos[row["date"]]] = net_grade(int(row["buy"]), int(row["sell"]))
+    cmap = ListedColormap([C_SELL_STRONG, C_SELL, C_WAIT, C_BUY, C_BUY_STRONG])
+    cmap.set_bad("white")
+    norm = BoundaryNorm([-2.5, -1.5, -0.5, 0.5, 1.5, 2.5], cmap.N)
+    ax.imshow(np.ma.masked_invalid(grid), aspect="auto", cmap=cmap, norm=norm,
+              interpolation="nearest")
+    ax.set_yticks(range(len(keys)), [a["name"] for a in assets], fontsize=10)
+    ticks = [i for i, d in enumerate(dates) if d.day == 1]
+    ax.set_xticks(ticks, [f"{dates[i]:%y/%m}" for i in ticks], fontsize=8)
+    ax.set_yticks(np.arange(-0.5, len(keys), 1), minor=True)
+    ax.grid(which="minor", axis="y", color="white", linewidth=2)
+    ax.tick_params(which="minor", length=0)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.set_title(title, fontsize=11, loc="left", fontweight="bold")
+
+
+REVIEW_FRAMES: list[tuple[str, pd.DataFrame, dict]] = []
+
+
+def review_png(today: dt.date) -> bytes:
+    """기준 후보별 지난 기간 등급 색깔 칸을 위아래로 이어 붙인 그림."""
+    n = len(REVIEW_FRAMES)
+    days = int(os.environ.get("REVIEW_DAYS") or 365)
+    dates = [today - dt.timedelta(days=days - k) for k in range(days)]
+    fig, axes = plt.subplots(n, 1, figsize=(12, 2.4 * n + 0.8), dpi=120, squeeze=False)
+    for ax, (label, h, cfg) in zip(axes[:, 0], REVIEW_FRAMES):
+        grade_heatmap(ax, h, cfg["assets"], dates, label)
+    legend = [(C_BUY_STRONG, "매수 강력추천"), (C_BUY, "매수 추천"), (C_WAIT, "대기"),
+              (C_SELL, "매도 추천"), (C_SELL_STRONG, "매도 강력추천")]
+    fig.legend([plt.Rectangle((0, 0), 1, 1, color=c) for c, _ in legend], [x for _, x in legend],
+               loc="lower center", ncol=5, fontsize=9, frameon=False)
+    fig.tight_layout(rect=[0, 0.04, 1, 1])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date,
+           label: str = "지금 기준") -> str:
     """기준 점검: 지난 기간 등급을 지금 기준으로 다시 계산하고, 신호 뒤 가격이 어떻게 됐는지 본다.
 
     토론방·유튜브 분위기는 과거 값을 구할 수 없어 빠진다(국내는 실제보다 신호가 적게 나옴).
@@ -966,6 +1033,7 @@ def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> str:
     days = int(os.environ.get("REVIEW_DAYS") or 365)
     os.environ["BACKFILL_DAYS"] = str(days)
     h = pd.DataFrame(backfill(cfg, prices, index_sent, today), columns=HIST_COLS)
+    REVIEW_FRAMES.append((label, h, cfg))
     horizons = (28, 56)   # 4주, 8주 뒤
     lines = [f"[기준 점검] {today:%Y-%m-%d} · 지난 {days}일을 지금 기준으로 다시 계산",
              "토론방·유튜브 분위기는 과거 값이 없어 빠짐", ""]
@@ -1076,10 +1144,23 @@ def main() -> int:
 
     # 기준 점검 모드: 성적표만 만들고 끝낸다 (기록·텔레그램 건드리지 않음)
     if os.environ.get("REVIEW") == "1":
-        text = review(cfg, prices, index_sent, today)
+        paths = [x.strip() for x in os.environ.get("REVIEW_CONFIGS", "").split(",") if x.strip()]
+        if paths:   # 기준 후보 여러 개를 한 번에 비교 (가격·심리 자료는 같은 것 사용)
+            text = "\n\n".join(f"===== {pth} =====\n" + review(load_config(Path(pth)), prices,
+                                                                     index_sent, today,
+                                                                     Path(pth).stem)
+                                for pth in paths)
+        else:
+            text = review(cfg, prices, index_sent, today)
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         (OUT_DIR / f"swing_review_{today:%y.%m.%d}.txt").write_text(text, encoding="utf-8")
+        png = review_png(today)
+        (OUT_DIR / f"swing_review_{today:%y.%m.%d}.png").write_bytes(png)
         print(text)
+        if os.environ.get("DRY_RUN_PRINT_IMAGE") == "1":
+            print("REVIEW_PNG_BASE64_BEGIN")
+            print(base64.b64encode(png).decode())
+            print("REVIEW_PNG_BASE64_END")
         return 0
 
     # 3) 기록 불러오기 (비었으면 과거 다시 계산)
@@ -1127,7 +1208,7 @@ def main() -> int:
             vs = index_sent["vixts"]
             vs = vs[vs.index < pd.Timestamp(today)]
             vol = float(vs.iloc[-1]) if len(vs) else None
-        sc = score_asset(pf, idx, crowd, cfg, vol)
+        sc = score_asset(pf, idx, crowd, asset_cfg(cfg, a), vol)
         prev = history[history["key"] == a["key"]].sort_values("date")
         prev_t = (int(prev["buy"].iloc[-1]), int(prev["sell"].iloc[-1])) if len(prev) else None
         r = {"key": a["key"], "name": a["name"], "price": pf["price"], "rsi": pf["rsi"],
