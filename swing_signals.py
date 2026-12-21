@@ -357,19 +357,14 @@ def classify_lexicon(texts: list[str], board_cfg: dict) -> list[str]:
 
 
 def _gemini_json(prompt: str, schema: dict) -> dict | None:
+    """news_digest.py 의 Gemini 호출(모델이 없어지면 다음 후보로 넘어감)을 그대로 쓴다."""
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-    body = {"contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json",
-                                 "responseSchema": schema, "temperature": 0}}
     try:
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": key}, json=body, timeout=120)
-        r.raise_for_status()
-        return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+        from news_digest import _generate
+        text, _model = _generate(prompt, key, schema=schema)
+        return json.loads(text)
     except Exception as e:  # noqa: BLE001
         print(f"[warn] Gemini 호출 실패: {e}")
         return None
