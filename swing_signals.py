@@ -194,57 +194,48 @@ def crypto_fear_greed(limit: int) -> pd.Series:
     return s.sort_index()
 
 
-BOARD_LINK = re.compile(r"<a\b[^>]*href=\"/item/board_read\.naver\?[^\"]*\"[^>]*>", re.I)
-TITLE_ATTR = re.compile(r'title="([^"]*)"')
+NAVER_DISCUSSION_API = "https://stock.naver.com/api/community/discussion/posts/by-item"
 
 
-def naver_board_titles(code: str, pages: int) -> list[str]:
-    """네이버 증권 종목토론방 최근 글 제목."""
+def _post_title(post: dict) -> str:
+    for key in ("title", "subject", "postTitle"):
+        v = post.get(key)
+        if isinstance(v, str) and v.strip():
+            return html.unescape(v).strip()
+    return ""
+
+
+def naver_board_titles(code: str, pages: int, page_size: int = 20) -> list[str]:
+    """네이버 증권(Npay 증권) 종목토론 최근 글 제목.
+
+    2026년에 토론방이 stock.naver.com 새 화면으로 옮겨 가 그 화면이 쓰는 목록 주소를 읽는다.
+    뉴스 자동 글은 빼고 사람들이 쓴 글만 본다.
+    """
     titles: list[str] = []
-    for page in range(1, pages + 1):
-        r = requests.get(
-            "https://finance.naver.com/item/board.naver",
-            params={"code": code, "page": page}, timeout=20,
-            headers={"User-Agent": UA,
-                     "Referer": f"https://finance.naver.com/item/main.naver?code={code}"})
+    offset = None
+    for _ in range(pages):
+        params = {"discussionType": "domesticStock", "itemCode": code,
+                  "pageSize": page_size, "isHolderOnly": "false",
+                  "excludesItemNews": "true"}
+        if offset:
+            params["offset"] = offset
+        r = requests.get(NAVER_DISCUSSION_API, params=params, timeout=20, headers={
+            "User-Agent": UA, "Accept": "application/json",
+            "Referer": f"https://stock.naver.com/domestic/stock/{code}/discussion"})
         r.raise_for_status()
-        text = r.content.decode("euc-kr", errors="replace")
-        found = 0
-        for tag in BOARD_LINK.findall(text):
-            m = TITLE_ATTR.search(tag)
-            if m:
-                t = html.unescape(m.group(1)).strip()
-                if t:
-                    titles.append(t)
-                    found += 1
-        if not found:
-            print(f"[warn] 토론방 {code} {page}쪽: 글 제목을 못 찾음 "
-                  f"(주소 {r.url}, 응답 {len(text)}자, board_read {text.count('board_read')}회)")
-            if os.environ.get("DRY_RUN") == "1":
-                _debug_page(text)
+        data = r.json()
+        posts = data if isinstance(data, list) else data.get("posts", [])
+        if os.environ.get("DRY_RUN") == "1" and offset is None:
+            print(f"  토론방 {code}: 글 {len(posts)}개, 항목 이름 "
+                  f"{sorted(posts[0].keys()) if posts else '-'}")
+        for p in posts:
+            t = _post_title(p)
+            if t:
+                titles.append(t)
+        if len(posts) < page_size or not posts[-1].get("orderNo"):
             break
+        offset = str(posts[-1]["orderNo"])
     return titles
-
-
-def _debug_page(text: str) -> None:
-    """시험 실행 때만: 새 토론방 페이지 구조를 알아내려고 단서를 찍는다."""
-    for pat in (r"https?://[a-z0-9.\-]*naver\.com/[^\"'\\\s<>]*(?:discussion|board|community)[^\"'\\\s<>]*",
-                r"/api/[^\"'\\\s<>]{3,120}", r"/front-api/[^\"'\\\s<>]{3,120}"):
-        print("  주소 단서:", sorted(set(re.findall(pat, text)))[:25])
-    for key in ("title", "contents", "postTitle", "subject"):
-        for m in list(re.finditer(key, text))[:4]:
-            print(f"  [{key}]", re.sub(r"\s+", " ", text[max(0, m.start() - 120):m.start() + 260]))
-    scripts = re.findall(r'<script[^>]+src="([^"]+)"', text)
-    for src in scripts[:80]:
-        try:
-            js = requests.get(src, timeout=20, headers={"User-Agent": UA}).text
-        except Exception:  # noqa: BLE001
-            continue
-        i = js.find("posts/by-item?")
-        if i >= 0:
-            print("  [js by-item]", re.sub(r"\s+", " ", js[max(0, i - 1500):i + 900]))
-        for m in re.finditer(r"discussionType[\"']?\s*[:=]\s*[\"']([A-Za-z_]+)", js):
-            print("  [js type]", m.group(1))
 
 
 def classify_lexicon(titles: list[str], board_cfg: dict) -> list[str]:
