@@ -65,9 +65,7 @@ jobs:
           BACKFILL_DAYS: ${{ github.event_name == 'pull_request' && '120' || '' }}
           DRY_RUN_PRINT_IMAGE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run || inputs.review) && '1' || '0' }}
-          REVIEW: ${{ (inputs.review || github.event_name == 'pull_request') && '1' || '0' }}  # TUNING-TEMP
-          REVIEW_DAYS: "365"  # TUNING-TEMP
-          REVIEW_CONFIGS: ${{ github.event_name == 'pull_request' && 'tune/1_지금기준.toml,tune/2_RSI심리둘다.toml,tune/3_기준엄격.toml,tune/4_둘다+엄격.toml,tune/5_둘다+코인4점.toml,tune/6_둘다+엄격+코인4점.toml' || '' }}  # TUNING-TEMP
+          REVIEW: ${{ inputs.review && '1' || '0' }}
         run: python swing_signals.py
 
       # 시험 실행 기록은 진짜 기록에 섞지 않는다.
