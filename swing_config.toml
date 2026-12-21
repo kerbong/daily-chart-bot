@@ -36,8 +36,8 @@ rsi_strong = 80
 rsi_ok = 70
 greed_strong = 80        # 공포·탐욕 지수가 이 값 이상 → 2점
 greed_ok = 65            # 이 값 이상 → 1점
-crowd_positive_strong = 0.55   # 토론방 글·유튜브 댓글 중 낙관 비율이 이 이상 → 2점
-crowd_positive_ok = 0.45       # 이 이상 → 1점
+crowd_positive_strong = 0.70   # 토론방 글·유튜브 댓글 중 낙관 비율이 이 이상 → 2점
+crowd_positive_ok = 0.60       # 이 이상 → 1점
 above_long_ma = 0.20     # 40주 이동평균보다 20% 이상 위에 있으면 → 1점
 recommend_min = 3
 strong_min = 4
@@ -77,13 +77,15 @@ id = "UCznImSIaxZR7fdLCICLdgaQ"
 # ── 매일 보는 대상 ───────────────────────────────────────────
 # index: "cnn"(미국 공포·탐욕), "crypto"(코인 공포·탐욕), 없으면 지수 심리 없음
 # board_codes: 토론방을 읽을 국내 종목 코드 (지수엔 토론방이 없어 대표 ETF 토론방을 씁니다)
-# keywords: 유튜브 영상을 이 대상과 관련 있다고 볼 말 (Gemini가 없을 때 씀)
+# topic: 어떤 유튜브 영상을 이 대상과 관련 있다고 볼지 설명 (Gemini가 영상을 고를 때 씀)
+# keywords: Gemini가 없을 때 제목·설명에서 찾을 말
 # week_end: 주봉 마감 요일 (주식 FRI, 코인 SUN)
 [[assets]]
 key = "kospi"
 name = "코스피"
 ticker = "^KS11"
 board_codes = ["069500", "122630"]   # KODEX 200, KODEX 레버리지
+topic = "코스피 지수나 한국 증시 전체, 삼성전자·SK하이닉스 같은 코스피 대형주의 주가 흐름"
 keywords = ["코스피", "국장", "한국 증시", "한국증시", "삼성전자", "하이닉스", "외국인 매도"]
 week_end = "FRI"
 
@@ -92,6 +94,7 @@ key = "kosdaq"
 name = "코스닥"
 ticker = "^KQ11"
 board_codes = ["229200", "233740"]   # KODEX 코스닥150, KODEX 코스닥150레버리지
+topic = "코스닥 지수나 코스닥 중소형주·2차전지·바이오 주가 흐름"
 keywords = ["코스닥", "2차전지", "바이오주", "중소형주"]
 week_end = "FRI"
 
@@ -100,6 +103,7 @@ key = "schd"
 name = "SCHD"
 ticker = "SCHD"
 index = "cnn"
+topic = "SCHD나 미국 배당 ETF·미국 배당주 투자"
 keywords = ["SCHD", "배당주", "배당 ETF", "배당ETF", "다우존스 배당"]
 week_end = "FRI"
 
@@ -108,6 +112,7 @@ key = "qqqm"
 name = "QQQM"
 ticker = "QQQM"
 index = "cnn"
+topic = "나스닥·미국 증시 전체, QQQ 같은 미국 지수 ETF, 미국 빅테크 주가 흐름"
 keywords = ["나스닥", "QQQ", "미국 증시", "미국증시", "미장", "빅테크", "엔비디아", "S&P"]
 week_end = "FRI"
 
@@ -116,6 +121,7 @@ key = "btc"
 name = "비트코인"
 ticker = "BTC-USD"
 index = "crypto"
+topic = "비트코인이나 코인 시장 흐름"
 keywords = ["비트코인", "코인", "BTC", "가상자산", "암호화폐", "가상화폐"]
 week_end = "SUN"
 
