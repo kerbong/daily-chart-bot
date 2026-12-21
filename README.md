@@ -17,6 +17,38 @@ GitHub Actions로 실행됩니다.
 > 제목만 보고 요약하는 예전 방식으로 자동으로 물러납니다.
 > 검색 조사를 끄려면 워크플로에 `ENABLE_GROUNDING: "0"` 을 넣으면 됩니다.
 
+## 역발상 스윙 신호 (매일 오후 2시 반쯤)
+
+`swing_signals.py` 가 코스피·코스닥·SCHD·QQQM·비트코인을 살펴
+**매수·매도 각각 대기 / 추천 / 강력추천** 으로 나눠 텔레그램으로 보냅니다.
+신호만 알려 주며, 주문은 절대 넣지 않습니다.
+
+보내는 것 세 가지
+1. 등급 요약 메시지 (어제와 달라진 것 포함)
+2. 한 장 요약 그림: 오늘 등급표 + 최근 40일 등급 변화
+3. 자세히 보기 HTML 파일: 대상별 주봉 차트, 주봉 RSI, 심리 지수, 점수 근거
+
+점수 매기는 법 (기준 숫자는 모두 `swing_config.toml`)
+- 주봉 RSI: 매수는 40 이하 1점, 30 이하 2점 / 매도는 70 이상 1점, 80 이상 2점
+- 투자 심리 (남들이 겁낼수록 매수 점수, 들뜰수록 매도 점수)
+  - 공포·탐욕 지수: SCHD·QQQM은 CNN 지수(못 받으면 VIX 환산), 비트코인은 alternative.me 코인 지수
+  - 글·댓글 분위기: 네이버 증권 종목토론(코스피·코스닥은 대표 ETF 토론방) 최근 글과,
+    슈카월드·전인구경제연구소 등 유튜브 채널의 최근 영상 중 **대상과 관련된 영상의 댓글**을
+    비관·낙관으로 나눠 비율을 냄 (`GEMINI_API_KEY` 가 있으면 Gemini가 분류, 없으면 단어 목록)
+  - 둘 다 있으면 둘 중 큰 점수만 반영
+- 가격 위치: 52주 고점 대비 20% 이상 하락이면 매수 1점, 40주 평균선보다 20% 이상 위면 매도 1점
+- 3점 이상 추천, 4점 이상 강력추천
+
+레버리지(KORU, KODEX 코스닥150레버리지, TQQQ, BITX)는 따라가는 대상이
+**강력추천일 때만** 메시지와 그림에 나옵니다.
+
+등급 기록은 저장소에 올리지 않고 GitHub Actions 캐시(`state/history.csv`)에 둡니다.
+첫 실행 때는 지난 40일을 다시 계산해 채우며, 이때 국내 토론방 분위기는 과거 값을 구할 수 없어 빠집니다.
+캐시는 7일 넘게 안 쓰면 지워지니, 오래 멈췄다 다시 켜면 기록이 처음부터 다시 쌓입니다.
+
+시험 실행: Actions 탭 → **Swing Signals → Run workflow** 에서
+`dry_run` 을 켜면 텔레그램으로 보내지 않고 결과 파일만 Artifacts 로 남깁니다.
+
 ## 설정 방법 (한 번만)
 
 ### 1. 텔레그램 봇 & Chat ID 준비
@@ -37,6 +69,9 @@ git push -u origin main
 저장소 → **Settings → Secrets and variables → Actions → New repository secret**
 - `TELEGRAM_BOT_TOKEN` : 봇 토큰
 - `TELEGRAM_CHAT_ID` : Chat ID
+- `YOUTUBE_API_KEY` (선택) : 스윙 신호에서 유튜브 댓글을 읽을 때 쓰는 YouTube Data API v3 키.
+  Google Cloud 콘솔 → 새 프로젝트 → API 및 서비스 → 라이브러리에서 YouTube Data API v3 사용 →
+  사용자 인증 정보 → API 키 만들기 (키 제한에서 YouTube Data API v3만 허용 권장). 무료 하루 10,000 단위 중 약 20~30 사용.
 - `GEMINI_API_KEY` : 뉴스 요약용 Google Gemini API 키
   ([aistudio.google.com/apikey](https://aistudio.google.com/apikey) 에서 무료 발급,
   카드 등록 불필요)
