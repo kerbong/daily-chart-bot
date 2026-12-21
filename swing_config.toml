@@ -139,6 +139,15 @@ topic = "비트코인이나 코인 시장 흐름"
 keywords = ["비트코인", "코인", "BTC", "가상자산", "암호화폐", "가상화폐"]
 week_end = "SUN"
 
+[[assets]]
+key = "eth"
+name = "이더리움"
+ticker = "ETH-USD"
+index = "crypto"           # 코인 시장 전체 공포·탐욕 지수
+topic = "이더리움이나 알트코인 시장 흐름"
+keywords = ["이더리움", "이더", "ETH", "알트코인"]
+week_end = "SUN"
+
 # ── 레버리지 상품: 기초 대상이 '강력추천'일 때만 보여 줍니다 ──────
 # follows: 어느 대상의 신호를 따를지 (위 key)
 [[leveraged]]
@@ -158,6 +167,12 @@ key = "tqqq"
 name = "TQQQ (나스닥100 3배)"
 ticker = "TQQQ"
 follows = "qqqm"
+
+[[leveraged]]
+key = "ethu"
+name = "ETHU (이더리움 2배)"
+ticker = "ETHU"
+follows = "eth"
 
 [[leveraged]]
 key = "bitx"
