@@ -235,18 +235,16 @@ def _debug_page(text: str) -> None:
         for m in list(re.finditer(key, text))[:4]:
             print(f"  [{key}]", re.sub(r"\s+", " ", text[max(0, m.start() - 120):m.start() + 260]))
     scripts = re.findall(r'<script[^>]+src="([^"]+)"', text)
-    hits = set()
     for src in scripts[:80]:
         try:
             js = requests.get(src, timeout=20, headers={"User-Agent": UA}).text
         except Exception:  # noqa: BLE001
             continue
-        for m in re.finditer(r"discussion", js, re.I):
-            frag = js[max(0, m.start() - 160):m.start() + 160]
-            if "api" in frag.lower() or "http" in frag:
-                hits.add(re.sub(r"\s+", " ", frag))
-    for h in sorted(hits)[:30]:
-        print("  [js]", h)
+        i = js.find("posts/by-item?")
+        if i >= 0:
+            print("  [js by-item]", re.sub(r"\s+", " ", js[max(0, i - 1500):i + 900]))
+        for m in re.finditer(r"discussionType[\"']?\s*[:=]\s*[\"']([A-Za-z_]+)", js):
+            print("  [js type]", m.group(1))
 
 
 def classify_lexicon(titles: list[str], board_cfg: dict) -> list[str]:
