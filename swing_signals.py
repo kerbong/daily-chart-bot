@@ -222,7 +222,8 @@ def naver_board_titles(code: str, pages: int, page_size: int = 20) -> list[str]:
         r = requests.get(NAVER_DISCUSSION_API, params=params, timeout=20, headers={
             "User-Agent": UA, "Accept": "application/json",
             "Referer": f"https://stock.naver.com/domestic/stock/{code}/discussion"})
-        r.raise_for_status()
+        if r.status_code >= 400:
+            raise RuntimeError(f"{r.status_code} {r.text[:300]}")
         data = r.json()
         posts = data if isinstance(data, list) else data.get("posts", [])
         if os.environ.get("DRY_RUN") == "1" and offset is None:
@@ -236,6 +237,28 @@ def naver_board_titles(code: str, pages: int, page_size: int = 20) -> list[str]:
             break
         offset = str(posts[-1]["orderNo"])
     return titles
+
+
+def _probe_naver(code: str) -> None:
+    """시험 실행 때만: 목록 주소가 받는 값을 찾으려고 몇 가지 조합을 찔러 본다."""
+    base = {"itemCode": code, "pageSize": 20}
+    combos = [
+        {"discussionType": "domesticStock"},
+        {"discussionType": "domesticStock", "discussionGroupType": "domesticStock"},
+        {"discussionType": "domesticStock", "discussionGroupType": "ITEM"},
+        {"discussionType": "domesticStock", "isHolderOnly": "false", "excludesItemNews": "false",
+         "isItemNewsOnly": "false", "excludesBlockPost": "false"},
+        {"discussionType": "DOMESTIC_STOCK"},
+        {},
+    ]
+    for c in combos:
+        try:
+            r = requests.get(NAVER_DISCUSSION_API, params={**base, **c}, timeout=20, headers={
+                "User-Agent": UA, "Accept": "application/json",
+                "Referer": f"https://stock.naver.com/domestic/stock/{code}/discussion"})
+            print(f"  [probe] {c} → {r.status_code} {r.text[:260]!r}")
+        except Exception as e:  # noqa: BLE001
+            print(f"  [probe] {c} → {e}")
 
 
 def classify_lexicon(titles: list[str], board_cfg: dict) -> list[str]:
@@ -298,6 +321,8 @@ def board_mood(codes: list[str], cfg: dict) -> dict | None:
             titles += naver_board_titles(code, board_cfg["pages"])
         except Exception as e:  # noqa: BLE001
             print(f"[warn] 토론방 {code} 읽기 실패: {e}")
+            if os.environ.get("DRY_RUN") == "1" and code == codes[0]:
+                _probe_naver(code)
     titles = list(dict.fromkeys(titles))   # 같은 제목 도배는 한 번만 센다
     if not titles:
         return None
