@@ -1,0 +1,78 @@
+name: Swing Signals
+
+on:
+  schedule:
+    # 한국시간(KST) 오후 2:15 = UTC 05:15. GitHub 예약 실행은 보통 몇 분~수십 분 늦게
+    # 시작되므로 조금 일찍 걸어 두면 2시 반 전후에 도착한다.
+    - cron: "15 5 * * *"
+  workflow_dispatch:      # 버튼으로 바로 실행 (텔레그램으로 보냄)
+    inputs:
+      dry_run:
+        description: "텔레그램으로 보내지 않고 결과 파일만 만들기"
+        type: boolean
+        default: false
+  pull_request:           # 코드 고칠 때 시험 실행 (보내지 않고 결과 파일만)
+    paths:
+      - swing_signals.py
+      - swing_config.toml
+      - .github/workflows/swing-signals.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swing-signals-${{ github.ref }}
+
+jobs:
+  signals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Korean fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-nanum
+          sudo fc-cache -fv
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install yfinance matplotlib requests
+
+      # 등급 변화 기록(state/history.csv)은 저장소에 올리지 않고 Actions 캐시에 둔다.
+      - name: Restore signal history
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: swing-history-${{ github.run_id }}
+          restore-keys: swing-history-
+
+      - name: Compute signals
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '1' || '0' }}
+        run: python swing_signals.py
+
+      # 시험 실행 기록은 진짜 기록에 섞지 않는다.
+      - name: Save signal history
+        if: github.event_name != 'pull_request' && !inputs.dry_run
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: swing-history-${{ github.run_id }}
+
+      - name: Keep today's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swing-signals
+          path: out/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,122 @@
+# ─────────────────────────────────────────────────────────────
+# 역발상 스윙 신호 설정 (swing_signals.py 가 읽습니다)
+#
+# 숫자만 바꾸면 기준이 바뀝니다. 코드는 건드리지 않아도 됩니다.
+# 이 봇은 신호만 알려 줍니다. 주문은 절대 넣지 않습니다.
+# ─────────────────────────────────────────────────────────────
+
+[general]
+# 등급 변화 표에 보여 줄 기간(일)
+history_days = 40
+# 첫 실행 때 과거 기록을 다시 계산해 채울 기간(일).
+# 이때 국내 토론방 분위기는 과거 값을 구할 수 없어 빠진 채로 계산됩니다.
+backfill_days = 40
+# 주봉 RSI 계산 기간(주)
+rsi_period = 14
+# 가격 위치 판단에 쓰는 장기 이동평균(주)
+long_ma_weeks = 40
+
+# ── 매수 쪽 점수 ─────────────────────────────────────────────
+# 점수 = RSI 점수(0~2) + 심리 점수(0~2) + 가격 위치 점수(0~1), 최대 5점
+[buy]
+rsi_strong = 30          # 주봉 RSI가 이 값 이하 → 2점
+rsi_ok = 40              # 이 값 이하 → 1점
+fear_strong = 20         # 공포·탐욕 지수(0=극공포, 100=극탐욕)가 이 값 이하 → 2점
+fear_ok = 35             # 이 값 이하 → 1점
+board_negative_strong = 0.70   # 토론방 글 중 비관 글 비율이 이 이상 → 2점
+board_negative_ok = 0.60       # 이 이상 → 1점
+drawdown_from_high = 0.20      # 52주 고점 대비 이만큼(20%) 이상 빠져 있으면 → 1점
+recommend_min = 3        # 이 점수 이상이면 '추천'
+strong_min = 4           # 이 점수 이상이면 '강력추천'
+
+# ── 매도 쪽 점수 ─────────────────────────────────────────────
+[sell]
+rsi_strong = 80
+rsi_ok = 70
+greed_strong = 80        # 공포·탐욕 지수가 이 값 이상 → 2점
+greed_ok = 65            # 이 값 이상 → 1점
+board_positive_strong = 0.55   # 토론방 글 중 낙관 글 비율이 이 이상 → 2점
+board_positive_ok = 0.45       # 이 이상 → 1점
+above_long_ma = 0.20     # 40주 이동평균보다 20% 이상 위에 있으면 → 1점
+recommend_min = 3
+strong_min = 4
+
+# ── 국내 토론방 분위기 ───────────────────────────────────────
+# 네이버 증권 종목토론방의 최근 글 제목을 읽어 비관·낙관 비율을 냅니다.
+# GEMINI_API_KEY 가 있으면 Gemini가 분류하고, 없거나 실패하면 아래 단어 목록으로 셉니다.
+[board]
+pages = 5                # 토론방 몇 쪽(쪽당 약 20개)을 읽을지
+min_posts = 30           # 분류된 글이 이보다 적으면 심리 점수를 매기지 않음
+negative_words = ["폭락", "하락", "손절", "물렸", "망했", "망함", "끝났", "탈출", "곡소리",
+  "지옥", "패닉", "공포", "반토막", "나락", "개폭", "떨어", "빠지", "빠진다", "털린", "손실",
+  "한강", "절망", "답없", "망하", "하한", "던져", "투매", "약세", "폭망", "흘러내", "저점갱신"]
+positive_words = ["폭등", "상승", "떡상", "가즈아", "간다", "불장", "신고가", "축하", "수익",
+  "풀매수", "줍줍", "반등", "강세", "돌파", "상한", "익절", "급등", "오른다", "가자", "대박",
+  "날아", "로켓", "추매", "영끌"]
+
+# ── 매일 보는 대상 ───────────────────────────────────────────
+# sentiment: "cnn"(미국 공포·탐욕), "crypto"(코인 공포·탐욕), "board"(국내 토론방)
+# board_codes: 토론방을 읽을 국내 종목 코드 (지수엔 토론방이 없어 대표 ETF 토론방을 씁니다)
+# week_end: 주봉 마감 요일 (주식 FRI, 코인 SUN)
+[[assets]]
+key = "kospi"
+name = "코스피"
+ticker = "^KS11"
+sentiment = "board"
+board_codes = ["069500", "122630"]   # KODEX 200, KODEX 레버리지
+week_end = "FRI"
+
+[[assets]]
+key = "kosdaq"
+name = "코스닥"
+ticker = "^KQ11"
+sentiment = "board"
+board_codes = ["229200", "233740"]   # KODEX 코스닥150, KODEX 코스닥150레버리지
+week_end = "FRI"
+
+[[assets]]
+key = "schd"
+name = "SCHD"
+ticker = "SCHD"
+sentiment = "cnn"
+week_end = "FRI"
+
+[[assets]]
+key = "qqqm"
+name = "QQQM"
+ticker = "QQQM"
+sentiment = "cnn"
+week_end = "FRI"
+
+[[assets]]
+key = "btc"
+name = "비트코인"
+ticker = "BTC-USD"
+sentiment = "crypto"
+week_end = "SUN"
+
+# ── 레버리지 상품: 기초 대상이 '강력추천'일 때만 보여 줍니다 ──────
+# follows: 어느 대상의 신호를 따를지 (위 key)
+[[leveraged]]
+key = "koru"
+name = "KORU (한국 3배)"
+ticker = "KORU"
+follows = "kospi"
+
+[[leveraged]]
+key = "kosdaq2x"
+name = "KODEX 코스닥150레버리지"
+ticker = "233740.KS"
+follows = "kosdaq"
+
+[[leveraged]]
+key = "tqqq"
+name = "TQQQ (나스닥100 3배)"
+ticker = "TQQQ"
+follows = "qqqm"
+
+[[leveraged]]
+key = "bitx"
+name = "BITX (비트코인 2배)"
+ticker = "BITX"
+follows = "btc"
