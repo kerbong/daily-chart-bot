@@ -139,13 +139,15 @@ def price_features(daily: pd.DataFrame, week_end: str, cfg: dict) -> dict | None
         return None
     rsi = wilder_rsi(weekly["Close"], gen["rsi_period"])
     last = float(weekly["Close"].iloc[-1])
-    hi52 = float(daily["High"].iloc[-260:].max()) if len(daily) else last
+    # 장중 고가는 야후 자료에 튀는 값이 섞일 때가 있어 종가 기준 52주 최고가를 쓴다
+    hi52 = float(daily["Close"].iloc[-260:].max()) if len(daily) else last
     ma = weekly["Close"].rolling(gen["long_ma_weeks"]).mean()
     ma_last = float(ma.iloc[-1]) if not np.isnan(ma.iloc[-1]) else None
     return {
         "price": last,
         "rsi": float(rsi.iloc[-1]),
         "drawdown": 1 - last / hi52 if hi52 else 0.0,
+        "high52": hi52,
         "above_ma": (last / ma_last - 1) if ma_last else None,
         "weekly": weekly,
         "rsi_series": rsi,
@@ -207,12 +209,21 @@ def naver_board_titles(code: str, pages: int) -> list[str]:
                      "Referer": f"https://finance.naver.com/item/main.naver?code={code}"})
         r.raise_for_status()
         text = r.content.decode("euc-kr", errors="replace")
+        found = 0
         for tag in BOARD_LINK.findall(text):
             m = TITLE_ATTR.search(tag)
             if m:
                 t = html.unescape(m.group(1)).strip()
                 if t:
                     titles.append(t)
+                    found += 1
+        if not found:
+            print(f"[warn] 토론방 {code} {page}쪽: 글 제목을 못 찾음 "
+                  f"(주소 {r.url}, 응답 {len(text)}자, board_read {text.count('board_read')}회)")
+            if os.environ.get("DRY_RUN") == "1":
+                i = max(text.find("board_read"), text.find("<table"), 0)
+                print("  미리보기:", re.sub(r"\s+", " ", text[i:i + 1500]))
+            break
     return titles
 
 
@@ -762,6 +773,7 @@ def main() -> int:
         prev = history[history["key"] == a["key"]].sort_values("date")
         prev_t = (int(prev["buy"].iloc[-1]), int(prev["sell"].iloc[-1])) if len(prev) else None
         r = {"key": a["key"], "name": a["name"], "price": pf["price"], "rsi": pf["rsi"],
+             "high52": pf["high52"],
              "sent": sent, "sent_long": sentiment_text(sent), **sc,
              "change": describe_change(prev_t, (sc["buy"], sc["sell"]))}
         r["sent_short"] = (r["sent_long"].replace(sent["label"], sent["short"])
@@ -825,7 +837,7 @@ def main() -> int:
         print(f"[dry-run] 텔레그램 전송 생략. 결과물: {OUT_DIR}")
         for r in results + lev:
             print(f"\n## {r['name']}  가격 {r['price']:,.2f}  주봉RSI {r['rsi']:.1f}  "
-                  f"{r['sent_long']}")
+                  f"52주 최고 종가 {r.get('high52', float('nan')):,.2f}  {r['sent_long']}")
             print(f"  매수 {GRADES[r['buy']]}({r['buy_score']}점): {r['buy_reasons']}")
             print(f"  매도 {GRADES[r['sell']]}({r['sell_score']}점): {r['sell_reasons']}")
             sb = r.get("sent") or {}
