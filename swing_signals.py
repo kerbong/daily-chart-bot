@@ -381,7 +381,8 @@ def _gemini_json(prompt: str, schema: dict) -> dict | None:
     forced = os.environ.get("GEMINI_MODEL")
     # 짧은 분류라 가벼운 모델(lite)을 먼저 써 본다
     pool = sorted(nd.FALLBACK_MODELS, key=lambda name: "lite" not in name)
-    models = ([_GEM["model"]] if _GEM["model"] else [forced] if forced else pool)
+    first = [_GEM["model"]] if _GEM["model"] else [forced] if forced else []
+    models = list(dict.fromkeys(first + pool))   # 잘 되던 모델이 붐비면 다음 후보로
     for m in models:
         if time.monotonic() > _GEM["deadline"]:
             break
