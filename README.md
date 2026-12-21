@@ -30,12 +30,12 @@ GitHub Actions로 실행됩니다.
 
 점수 매기는 법 (기준 숫자는 모두 `swing_config.toml`)
 - 주봉 RSI: 매수는 40 이하 1점, 30 이하 2점 / 매도는 70 이상 1점, 80 이상 2점
-- 투자 심리 (남들이 겁낼수록 매수 점수)
-  - SCHD·QQQM: CNN 공포·탐욕 지수 (못 받으면 VIX를 0~100으로 환산)
-  - 비트코인: alternative.me 코인 공포·탐욕 지수
-  - 코스피·코스닥: 네이버 증권 종목토론방 최근 글 제목의 비관·낙관 비율
-    (지수엔 토론방이 없어 KODEX 200·레버리지, KODEX 코스닥150·레버리지 토론방을 읽음.
-    `GEMINI_API_KEY` 가 있으면 Gemini가 분류, 없으면 단어 목록으로 셈)
+- 투자 심리 (남들이 겁낼수록 매수 점수, 들뜰수록 매도 점수)
+  - 공포·탐욕 지수: SCHD·QQQM은 CNN 지수(못 받으면 VIX 환산), 비트코인은 alternative.me 코인 지수
+  - 글·댓글 분위기: 네이버 증권 종목토론(코스피·코스닥은 대표 ETF 토론방) 최근 글과,
+    슈카월드·전인구경제연구소 등 유튜브 채널의 최근 영상 중 **대상과 관련된 영상의 댓글**을
+    비관·낙관으로 나눠 비율을 냄 (`GEMINI_API_KEY` 가 있으면 Gemini가 분류, 없으면 단어 목록)
+  - 둘 다 있으면 둘 중 큰 점수만 반영
 - 가격 위치: 52주 고점 대비 20% 이상 하락이면 매수 1점, 40주 평균선보다 20% 이상 위면 매도 1점
 - 3점 이상 추천, 4점 이상 강력추천
 
@@ -69,6 +69,9 @@ git push -u origin main
 저장소 → **Settings → Secrets and variables → Actions → New repository secret**
 - `TELEGRAM_BOT_TOKEN` : 봇 토큰
 - `TELEGRAM_CHAT_ID` : Chat ID
+- `YOUTUBE_API_KEY` (선택) : 스윙 신호에서 유튜브 댓글을 읽을 때 쓰는 YouTube Data API v3 키.
+  Google Cloud 콘솔 → 새 프로젝트 → API 및 서비스 → 라이브러리에서 YouTube Data API v3 사용 →
+  사용자 인증 정보 → API 키 만들기 (키 제한에서 YouTube Data API v3만 허용 권장). 무료 하루 10,000 단위 중 약 20~30 사용.
 - `GEMINI_API_KEY` : 뉴스 요약용 Google Gemini API 키
   ([aistudio.google.com/apikey](https://aistudio.google.com/apikey) 에서 무료 발급,
   카드 등록 불필요)
