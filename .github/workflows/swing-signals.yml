@@ -58,6 +58,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          BACKFILL_DAYS: ${{ github.event_name == 'pull_request' && '120' || '' }}
           DRY_RUN_PRINT_IMAGE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '1' || '0' }}
         run: python swing_signals.py

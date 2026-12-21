@@ -143,7 +143,13 @@ def price_features(daily: pd.DataFrame, week_end: str, cfg: dict) -> dict | None
     hi52 = float(daily["Close"].iloc[-260:].max()) if len(daily) else last
     ma = weekly["Close"].rolling(gen["long_ma_weeks"]).mean()
     ma_last = float(ma.iloc[-1]) if not np.isnan(ma.iloc[-1]) else None
+    look = cfg.get("turn", {}).get("lookback_weeks", 4)
+    rsi_tail = rsi.iloc[-look:]
     return {
+        "rsi_low": float(rsi_tail.min()),
+        "rsi_high": float(rsi_tail.max()),
+        "prev_high": float(weekly["High"].iloc[-2]),
+        "prev_low": float(weekly["Low"].iloc[-2]),
         "price": last,
         "rsi": float(rsi.iloc[-1]),
         "drawdown": 1 - last / hi52 if hi52 else 0.0,
@@ -546,8 +552,33 @@ def score_asset(pf: dict, idx: dict | None, crowd: dict | None, cfg: dict) -> di
 
     buy_score = sum(p for p, _ in buy_pts) + bp
     sell_score = sum(p for p, _ in sell_pts) + sp
+    buy_g, sell_g = _grade(buy_score, b), _grade(sell_score, s)
+    br, sr = list(br), list(sr)
+
+    # ── 떨어지는 칼날 막기: 돌아서는 신호가 있어야 강력추천 ──────────
+    tc = cfg.get("turn", {})
+    if tc.get("enabled", True):
+        reb = tc["rsi_rebound"]
+        up = (rsi - pf["rsi_low"] >= reb) or pf["price"] > pf["prev_high"]
+        down = (pf["rsi_high"] - rsi >= reb) or pf["price"] < pf["prev_low"]
+        if buy_g == 2:
+            if up:
+                br.append(f"반등 확인: 주봉 RSI 최근 최저 {pf['rsi_low']:.0f}→{rsi:.0f}"
+                          if rsi - pf["rsi_low"] >= reb else "반등 확인: 지난주 고가 돌파")
+            else:
+                buy_g = tc["cap_grade"]
+                br.append(f"아직 반등 확인 전이라 {GRADES[buy_g]}까지만 (주봉 RSI 최근 최저 "
+                          f"{pf['rsi_low']:.0f}에서 {reb} 이상 오르거나 지난주 고가를 넘으면 강력추천)")
+        if sell_g == 2:
+            if down:
+                sr.append(f"꺾임 확인: 주봉 RSI 최근 최고 {pf['rsi_high']:.0f}→{rsi:.0f}"
+                          if pf["rsi_high"] - rsi >= reb else "꺾임 확인: 지난주 저가 이탈")
+            else:
+                sell_g = tc["cap_grade"]
+                sr.append(f"아직 꺾임 확인 전이라 {GRADES[sell_g]}까지만 (주봉 RSI 최근 최고 "
+                          f"{pf['rsi_high']:.0f}에서 {reb} 이상 내리거나 지난주 저가를 깨면 강력추천)")
     return {
-        "buy": _grade(buy_score, b), "sell": _grade(sell_score, s),
+        "buy": buy_g, "sell": sell_g,
         "buy_score": buy_score, "sell_score": sell_score,
         "buy_reasons": [r for _, r in buy_pts] + br,
         "sell_reasons": [r for _, r in sell_pts] + sr,
@@ -602,7 +633,8 @@ def save_history(h: pd.DataFrame, keep_days: int) -> None:
 def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> list[dict]:
     """첫 실행 때 지난 기간 등급을 다시 계산한다 (국내 토론방 분위기는 빠짐)."""
     rows = []
-    for back in range(cfg["general"]["backfill_days"], 0, -1):
+    days = int(os.environ.get("BACKFILL_DAYS") or cfg["general"]["backfill_days"])
+    for back in range(days, 0, -1):
         day = today - dt.timedelta(days=back)
         for a in cfg["assets"]:
             df = prices.get(a["key"])
@@ -1052,6 +1084,11 @@ def main() -> int:
             for v in cr.get("videos", []):
                 print(f"  영상: {v['channel']} · {v['title']} · 댓글 {v['n']}")
         print("\n자료 메모:", *notes, sep="\n  - ")
+        trail = history[history["key"] == "btc"].sort_values("date").tail(70)
+        print("\n[비트코인 지난 기록] 날짜 가격 주봉RSI 매수점수 매수등급")
+        for _, row in trail.iterrows():
+            print(f"  {row['date']} {row['price']:>10,.0f} {row['rsi']:>5.1f} "
+                  f"{int(row['buy_score'])} {GRADES[int(row['buy'])]}")
         if os.environ.get("DRY_RUN_PRINT_IMAGE") == "1":
             print("SUMMARY_PNG_BASE64_BEGIN")
             print(base64.b64encode(summary).decode())
