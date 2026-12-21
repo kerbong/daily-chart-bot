@@ -221,10 +221,21 @@ def naver_board_titles(code: str, pages: int) -> list[str]:
             print(f"[warn] 토론방 {code} {page}쪽: 글 제목을 못 찾음 "
                   f"(주소 {r.url}, 응답 {len(text)}자, board_read {text.count('board_read')}회)")
             if os.environ.get("DRY_RUN") == "1":
-                i = max(text.find("board_read"), text.find("<table"), 0)
-                print("  미리보기:", re.sub(r"\s+", " ", text[i:i + 1500]))
+                _debug_page(text)
             break
     return titles
+
+
+def _debug_page(text: str) -> None:
+    """시험 실행 때만: 새 토론방 페이지 구조를 알아내려고 단서를 찍는다."""
+    for pat in (r"https?://[a-z0-9.\-]*naver\.com/[^\"'\\\s<>]*(?:discussion|board|community)[^\"'\\\s<>]*",
+                r"/api/[^\"'\\\s<>]{3,120}", r"/front-api/[^\"'\\\s<>]{3,120}"):
+        print("  주소 단서:", sorted(set(re.findall(pat, text)))[:25])
+    for key in ("title", "contents", "postTitle", "subject"):
+        for m in list(re.finditer(key, text))[:4]:
+            print(f"  [{key}]", re.sub(r"\s+", " ", text[max(0, m.start() - 120):m.start() + 260]))
+    scripts = re.findall(r'<script[^>]+src="([^"]+)"', text)
+    print("  스크립트:", scripts[:40])
 
 
 def classify_lexicon(titles: list[str], board_cfg: dict) -> list[str]:
