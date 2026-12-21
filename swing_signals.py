@@ -188,6 +188,16 @@ def vix_as_fear_greed(start: dt.date) -> pd.Series:
     return score.clip(0, 100)
 
 
+def vix_term_ratio() -> pd.Series:
+    """VIX 기간구조: 단기 VIX ÷ 3개월 VIX (^VIX / ^VIX3M), 날짜별.
+
+    평소엔 1보다 작고(0.8~0.9), 시장이 당장 크게 겁먹으면 1을 넘는다.
+    """
+    vix = fetch_daily("^VIX", period="2y")["Close"]
+    vix3m = fetch_daily("^VIX3M", period="2y")["Close"]
+    return (vix / vix3m).dropna()
+
+
 def crypto_fear_greed(limit: int) -> pd.Series:
     """alternative.me 코인 공포·탐욕 지수 (0~100), 날짜별."""
     r = requests.get("https://api.alternative.me/fng/",
@@ -337,7 +347,11 @@ def youtube_crowd(cfg: dict) -> dict[str, dict]:
             print(f"[warn] 유튜브 채널 {ch['name']} 실패: {e}")
     if not videos:
         return {}
-    matches = match_videos(videos, cfg["assets"])
+    # SCHD·QQQM처럼 keywords 가 없는 대상은 유튜브 댓글을 읽지 않는다
+    yt_assets = [a for a in cfg["assets"] if a.get("keywords")]
+    if not yt_assets:
+        return {}
+    matches = match_videos(videos, yt_assets)
     out: dict[str, dict] = {}
     for v in videos:
         ks = matches.get(v["id"], [])
@@ -503,11 +517,12 @@ def _pick(cands: list[tuple[int, str]]) -> tuple[int, list[str]]:
         return 0, []
     best = max(p for p, _ in fired)
     if len(fired) > 1:
-        return best, [f"{txt} ({p}점)" for p, txt in fired] + ["심리는 둘 중 큰 점수만 반영"]
+        return best, [f"{txt} ({p}점)" for p, txt in fired] + ["심리 지표는 그중 큰 점수만 반영"]
     return best, [txt for _, txt in fired]
 
 
-def score_asset(pf: dict, idx: dict | None, crowd: dict | None, cfg: dict) -> dict:
+def score_asset(pf: dict, idx: dict | None, crowd: dict | None, cfg: dict,
+                vol: float | None = None) -> dict:
     b, s = cfg["buy"], cfg["sell"]
     buy_pts, sell_pts = [], []   # (점수, 설명)
 
@@ -542,6 +557,15 @@ def score_asset(pf: dict, idx: dict | None, crowd: dict | None, cfg: dict) -> di
             sell_sent.append((2, f"낙관 글·댓글 {pr:.0%} ≥ {s['crowd_positive_strong']:.0%}"))
         elif pr >= s["crowd_positive_ok"]:
             sell_sent.append((1, f"낙관 글·댓글 {pr:.0%} ≥ {s['crowd_positive_ok']:.0%}"))
+    if vol is not None:
+        if vol >= b["vix_ratio_strong"]:
+            buy_sent.append((2, f"VIX 기간구조 {vol:.2f} ≥ {b['vix_ratio_strong']:.2f} (단기 공포 급등)"))
+        elif vol >= b["vix_ratio_ok"]:
+            buy_sent.append((1, f"VIX 기간구조 {vol:.2f} ≥ {b['vix_ratio_ok']:.2f} (공포 커짐)"))
+        if vol <= s["vix_ratio_strong"]:
+            sell_sent.append((2, f"VIX 기간구조 {vol:.2f} ≤ {s['vix_ratio_strong']:.2f} (매우 안심)"))
+        elif vol <= s["vix_ratio_ok"]:
+            sell_sent.append((1, f"VIX 기간구조 {vol:.2f} ≤ {s['vix_ratio_ok']:.2f} (안심)"))
     bp, br = _pick(buy_sent)
     sp, sr = _pick(sell_sent)
 
@@ -590,11 +614,14 @@ def _mood(v: float) -> str:
             else "탐욕" if v < 75 else "극탐욕")
 
 
-def sentiment_text(idx: dict | None, crowd: dict | None, short: bool = False) -> str:
+def sentiment_text(idx: dict | None, crowd: dict | None, short: bool = False,
+                   vol: float | None = None) -> str:
     bits = []
     if idx:
         lab = idx["short"] if short else idx["label"]
         bits.append(f"{lab} {idx['value']:.0f} ({_mood(idx['value'])})")
+    if vol is not None:
+        bits.append(f"VIX 비율 {vol:.2f}" if short else f"VIX 기간구조 {vol:.2f}")
     if crowd and crowd.get("neg_ratio") is not None and (crowd.get("enough") or not short):
         if short:
             txt = f"댓글 비관 {crowd['neg_ratio']:.0%}"
@@ -650,7 +677,13 @@ def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> list[
                 if len(past):
                     sent = {"value": float(past.iloc[-1]),
                             "label": index_sent[a["index"] + "_label"]}
-            sc = score_asset(pf, sent, None, cfg)
+            vol = None
+            vs = index_sent.get("vixts")
+            if a.get("vol_structure") and vs is not None:
+                past_v = vs[vs.index < pd.Timestamp(day)]
+                if len(past_v):
+                    vol = float(past_v.iloc[-1])
+            sc = score_asset(pf, sent, None, cfg, vol)
             rows.append({"date": day, "key": a["key"], "buy": sc["buy"], "sell": sc["sell"],
                          "buy_score": sc["buy_score"], "sell_score": sc["sell_score"],
                          "rsi": round(pf["rsi"], 2),
@@ -965,6 +998,12 @@ def main() -> int:
                 notes.append("미국 심리: CNN 지수를 받지 못해 VIX를 0~100으로 환산해 씀")
             except Exception as e2:  # noqa: BLE001
                 print(f"[warn] VIX 실패: {e2}")
+    if any(a.get("vol_structure") for a in cfg["assets"]):
+        try:
+            index_sent["vixts"] = vix_term_ratio()
+            notes.append("미국 변동성: VIX 기간구조(^VIX ÷ ^VIX3M, 전날 미국 종가)")
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] VIX 기간구조 실패: {e}")
     if any(a.get("index") == "crypto" for a in cfg["assets"]):
         try:
             index_sent["crypto"] = crypto_fear_greed(800)
@@ -1008,13 +1047,18 @@ def main() -> int:
             idx = {"value": float(sent_series.iloc[-1]), "label": sent_label,
                    "short": index_sent[a["index"] + "_short"]}
         crowd = crowd_mood(a, cfg, yt)
-        sc = score_asset(pf, idx, crowd, cfg)
+        vol = None
+        if a.get("vol_structure") and "vixts" in index_sent:
+            vs = index_sent["vixts"]
+            vs = vs[vs.index < pd.Timestamp(today)]
+            vol = float(vs.iloc[-1]) if len(vs) else None
+        sc = score_asset(pf, idx, crowd, cfg, vol)
         prev = history[history["key"] == a["key"]].sort_values("date")
         prev_t = (int(prev["buy"].iloc[-1]), int(prev["sell"].iloc[-1])) if len(prev) else None
         r = {"key": a["key"], "name": a["name"], "price": pf["price"], "rsi": pf["rsi"],
              "high52": pf["high52"],
-             "idx": idx, "crowd": crowd, "sent_long": sentiment_text(idx, crowd),
-             "sent_short": sentiment_text(idx, crowd, short=True), **sc,
+             "idx": idx, "crowd": crowd, "sent_long": sentiment_text(idx, crowd, vol=vol),
+             "sent_short": sentiment_text(idx, crowd, short=True, vol=vol), **sc,
              "change": describe_change(prev_t, (sc["buy"], sc["sell"]))}
         r["chart"] = detail_chart(a["name"], pf, cfg, sent_series, sent_label)
         results.append(r)
