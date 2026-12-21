@@ -356,18 +356,47 @@ def classify_lexicon(texts: list[str], board_cfg: dict) -> list[str]:
     return labels
 
 
+_GEM: dict = {"model": None, "deadline": None}
+
+
 def _gemini_json(prompt: str, schema: dict) -> dict | None:
-    """news_digest.py 의 Gemini 호출(모델이 없어지면 다음 후보로 넘어감)을 그대로 쓴다."""
+    """Gemini에 JSON 답을 받는다.
+
+    news_digest.py 의 모델 후보 목록·호출 함수를 쓰되, 오후 2시 반 알림이 늦지 않도록
+    모델마다 한 번만 시도하고 전체 시간 한도(GEMINI_BUDGET_SEC, 기본 300초)를 넘기면
+    그만둔다. 그러면 남은 글은 단어 목록으로 센다.
+    """
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         return None
-    try:
-        from news_digest import _generate
-        text, _model = _generate(prompt, key, schema=schema)
-        return json.loads(text)
-    except Exception as e:  # noqa: BLE001
-        print(f"[warn] Gemini 호출 실패: {e}")
+    import time
+    import news_digest as nd
+
+    now = time.monotonic()
+    if _GEM["deadline"] is None:
+        _GEM["deadline"] = now + float(os.environ.get("GEMINI_BUDGET_SEC", "300"))
+    if now > _GEM["deadline"]:
         return None
+    nd.GEMINI_READ_TIMEOUT = 60
+    forced = os.environ.get("GEMINI_MODEL")
+    models = ([_GEM["model"]] if _GEM["model"] else [forced] if forced
+              else list(nd.FALLBACK_MODELS))
+    for m in models:
+        if time.monotonic() > _GEM["deadline"]:
+            break
+        try:
+            r = nd._call_gemini(m, key, prompt, schema=schema)
+            if r.status_code == 400 and "thinking" in r.text.lower():
+                r = nd._call_gemini(m, key, prompt, thinking=False, schema=schema)
+            if r.status_code >= 400:
+                print(f"[warn] Gemini {m} HTTP {r.status_code}")
+                continue
+            out = json.loads(nd._extract_text(r.json(), m))
+            _GEM["model"] = m
+            return out
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] Gemini {m} 실패: {type(e).__name__}")
+    return None
 
 
 def classify_gemini(texts: list[str], what: str, chunk: int = 60) -> list[str | None] | None:
