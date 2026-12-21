@@ -26,6 +26,8 @@ fear_ok = 35             # 이 값 이하 → 1점
 crowd_negative_strong = 0.70   # 토론방 글·유튜브 댓글 중 비관 비율이 이 이상 → 2점
 crowd_negative_ok = 0.60       # 이 이상 → 1점
 # 공포·탐욕 지수와 글·댓글 비율이 둘 다 있으면 둘 중 큰 점수만 '심리 점수'로 씁니다.
+vix_ratio_strong = 1.00  # VIX 기간구조(단기÷3개월)가 이 이상 → 2점 (SCHD·QQQM)
+vix_ratio_ok = 0.95      # 이 이상 → 1점
 drawdown_from_high = 0.20      # 52주 고점 대비 이만큼(20%) 이상 빠져 있으면 → 1점
 recommend_min = 3        # 이 점수 이상이면 '추천'
 strong_min = 4           # 이 점수 이상이면 '강력추천'
@@ -38,6 +40,8 @@ greed_strong = 80        # 공포·탐욕 지수가 이 값 이상 → 2점
 greed_ok = 65            # 이 값 이상 → 1점
 crowd_positive_strong = 0.70   # 토론방 글·유튜브 댓글 중 낙관 비율이 이 이상 → 2점
 crowd_positive_ok = 0.60       # 이 이상 → 1점
+vix_ratio_strong = 0.80  # VIX 기간구조가 이 이하(시장이 매우 안심) → 2점
+vix_ratio_ok = 0.85      # 이 이하 → 1점
 above_long_ma = 0.20     # 40주 이동평균보다 20% 이상 위에 있으면 → 1점
 recommend_min = 3
 strong_min = 4
@@ -86,6 +90,8 @@ id = "UCznImSIaxZR7fdLCICLdgaQ"
 
 # ── 매일 보는 대상 ───────────────────────────────────────────
 # index: "cnn"(미국 공포·탐욕), "crypto"(코인 공포·탐욕), 없으면 지수 심리 없음
+# vol_structure: true 면 VIX 기간구조를 심리 지표로 씀
+# keywords 가 없는 대상은 유튜브 댓글을 읽지 않음
 # board_codes: 토론방을 읽을 국내 종목 코드 (지수엔 토론방이 없어 대표 ETF 토론방을 씁니다)
 # topic: 어떤 유튜브 영상을 이 대상과 관련 있다고 볼지 설명 (Gemini가 영상을 고를 때 씀)
 # keywords: Gemini가 없을 때 제목·설명에서 찾을 말
@@ -113,8 +119,7 @@ key = "schd"
 name = "SCHD"
 ticker = "SCHD"
 index = "cnn"
-topic = "SCHD나 미국 배당 ETF·미국 배당주 투자"
-keywords = ["SCHD", "배당주", "배당 ETF", "배당ETF", "다우존스 배당"]
+vol_structure = true   # VIX 기간구조를 심리 지표로 씀 (유튜브 댓글은 안 읽음)
 week_end = "FRI"
 
 [[assets]]
@@ -122,8 +127,7 @@ key = "qqqm"
 name = "QQQM"
 ticker = "QQQM"
 index = "cnn"
-topic = "나스닥·미국 증시 전체, QQQ 같은 미국 지수 ETF, 미국 빅테크 주가 흐름"
-keywords = ["나스닥", "QQQ", "미국 증시", "미국증시", "미장", "빅테크", "엔비디아", "S&P"]
+vol_structure = true
 week_end = "FRI"
 
 [[assets]]
