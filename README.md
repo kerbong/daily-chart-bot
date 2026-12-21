@@ -50,6 +50,11 @@ GitHub Actions로 실행됩니다.
 공개 저장소는 60일 동안 변경이 없으면 GitHub가 예약 실행을 끕니다. 그래서 예약 실행 때
 마지막 변경이 40일을 넘었으면 봇이 `.github/keepalive.txt` 에 날짜를 적어 올려 일정이 계속 돌게 합니다.
 
+기준 점검(한 달에 한 번 권장): Actions 탭 → **Swing Signals → Run workflow** 에서 `review` 를 켜면
+지난 1년을 지금 기준으로 다시 계산해, 대상별로 등급이 며칠 나왔는지와 신호 4주·8주 뒤 평균 수익률·맞은 비율을
+실행 로그(Compute signals 단계)에 출력합니다. 텔레그램으로는 보내지 않습니다.
+명령으로는 `gh workflow run swing-signals.yml -f review=true` (API: workflow_dispatch, inputs.review=true).
+
 시험 실행: Actions 탭 → **Swing Signals → Run workflow** 에서
 `dry_run` 을 켜면 텔레그램으로 보내지 않고 결과 파일만 Artifacts 로 남깁니다.
 

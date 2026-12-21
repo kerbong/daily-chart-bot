@@ -958,6 +958,62 @@ def tg_send(method: str, data: dict, files: dict | None = None) -> None:
 # ════════════════════════════════════════════════════════════
 # 실행
 # ════════════════════════════════════════════════════════════
+def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> str:
+    """기준 점검: 지난 기간 등급을 지금 기준으로 다시 계산하고, 신호 뒤 가격이 어떻게 됐는지 본다.
+
+    토론방·유튜브 분위기는 과거 값을 구할 수 없어 빠진다(국내는 실제보다 신호가 적게 나옴).
+    """
+    days = int(os.environ.get("REVIEW_DAYS") or 365)
+    os.environ["BACKFILL_DAYS"] = str(days)
+    h = pd.DataFrame(backfill(cfg, prices, index_sent, today), columns=HIST_COLS)
+    horizons = (28, 56)   # 4주, 8주 뒤
+    lines = [f"[기준 점검] {today:%Y-%m-%d} · 지난 {days}일을 지금 기준으로 다시 계산",
+             "토론방·유튜브 분위기는 과거 값이 없어 빠짐", ""]
+
+    def fwd(close: pd.Series, day, n: int) -> tuple[float | None, float | None]:
+        """day 다음 n일 뒤 수익률과, 그 사이 가장 깊었던 하락률."""
+        t0 = pd.Timestamp(day)
+        base = close[close.index <= t0]
+        after = close[(close.index > t0) & (close.index <= t0 + pd.Timedelta(days=n))]
+        if not len(base) or t0 + pd.Timedelta(days=n) > close.index[-1]:
+            return None, None
+        p0 = float(base.iloc[-1])
+        return float(after.iloc[-1]) / p0 - 1 if len(after) else None, \
+            (float(after.min()) / p0 - 1) if len(after) else None
+
+    for a in cfg["assets"]:
+        df = prices.get(a["key"])
+        sub = h[h["key"] == a["key"]]
+        if df is None or sub.empty:
+            continue
+        close = df["Close"]
+        lines.append(f"■ {a['name']}")
+        for side, label in (("buy", "매수"), ("sell", "매도")):
+            counts = " / ".join(f"{GRADES[g]} {int((sub[side] == g).sum())}일" for g in (2, 1))
+            lines.append(f"  {label}: {counts}")
+            for g in (2, 1):
+                ds = sub[sub[side] == g]["date"]
+                if ds.empty:
+                    continue
+                parts = []
+                for n in horizons:
+                    rets = [fwd(close, d, n) for d in ds]
+                    rets = [(r, m) for r, m in rets if r is not None]
+                    if not rets:
+                        continue
+                    avg = np.mean([r for r, _ in rets])
+                    good = np.mean([(r > 0) if side == "buy" else (r < 0) for r, _ in rets])
+                    parts.append(f"{n // 7}주 뒤 평균 {avg:+.1%}, 맞은 비율 {good:.0%}")
+                    if side == "buy" and n == horizons[0]:
+                        deep = sum(m is not None and m <= -0.15 for _, m in rets)
+                        parts.append(f"신호 뒤 4주 안에 15% 넘게 더 빠진 날 {deep}일")
+                if parts:
+                    lines.append(f"    {GRADES[g]} 뒤: " + ", ".join(parts))
+        lines.append("")
+    lines.append("맞은 비율: 매수 신호는 그 뒤 올랐으면, 매도 신호는 그 뒤 내렸으면 맞은 것으로 셈")
+    return "\n".join(lines)
+
+
 def describe_change(prev: tuple[int, int] | None, now: tuple[int, int]) -> str:
     if prev is None:
         return "그대로"
@@ -1017,6 +1073,14 @@ def main() -> int:
             notes.append("비트코인 심리: alternative.me Crypto Fear & Greed Index")
         except Exception as e:  # noqa: BLE001
             print(f"[warn] 코인 공포·탐욕 실패: {e}")
+
+    # 기준 점검 모드: 성적표만 만들고 끝낸다 (기록·텔레그램 건드리지 않음)
+    if os.environ.get("REVIEW") == "1":
+        text = review(cfg, prices, index_sent, today)
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        (OUT_DIR / f"swing_review_{today:%y.%m.%d}.txt").write_text(text, encoding="utf-8")
+        print(text)
+        return 0
 
     # 3) 기록 불러오기 (비었으면 과거 다시 계산)
     history = load_history()
