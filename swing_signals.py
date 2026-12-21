@@ -428,7 +428,10 @@ def backfill(cfg: dict, prices: dict, index_sent: dict, today: dt.date) -> list[
 # 그림
 # ════════════════════════════════════════════════════════════
 def set_korean_font() -> None:
+    import logging
     from matplotlib import font_manager
+    # 나눔고딕 굵은 글꼴이 600으로 등록돼 있어 매번 나오는 경고를 끈다 (굵게는 잘 나옴)
+    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
     names = {f.name for f in font_manager.fontManager.ttflist}
     for f in ("NanumGothic", "NanumBarunGothic", "Noto Sans CJK KR", "Malgun Gothic"):
         if f in names:
@@ -820,6 +823,19 @@ def main() -> int:
 
     if dry:
         print(f"[dry-run] 텔레그램 전송 생략. 결과물: {OUT_DIR}")
+        for r in results + lev:
+            print(f"\n## {r['name']}  가격 {r['price']:,.2f}  주봉RSI {r['rsi']:.1f}  "
+                  f"{r['sent_long']}")
+            print(f"  매수 {GRADES[r['buy']]}({r['buy_score']}점): {r['buy_reasons']}")
+            print(f"  매도 {GRADES[r['sell']]}({r['sell_score']}점): {r['sell_reasons']}")
+            sb = r.get("sent") or {}
+            if sb.get("kind") == "board":
+                print(f"  토론방 {sb['posts']}개 / 비관 {sb['neg']} / 낙관 {sb['pos']} ({sb['method']})")
+        print("\n자료 메모:", *notes, sep="\n  - ")
+        if os.environ.get("DRY_RUN_PRINT_IMAGE") == "1":
+            print("SUMMARY_PNG_BASE64_BEGIN")
+            print(base64.b64encode(summary).decode())
+            print("SUMMARY_PNG_BASE64_END")
         return 0
     tg_send("sendMessage", {"text": text, "parse_mode": "HTML",
                             "disable_web_page_preview": "true"})
