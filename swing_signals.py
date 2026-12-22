@@ -1176,6 +1176,12 @@ def main() -> int:
                 ignore_index=True)
         if (history["source"] == "backfill").any():
             notes.append("기록 앞부분 일부는 다시 계산한 값이며, 국내 토론방 분위기는 빠져 있음")
+    # 예약 실행이 하루 여러 번 걸려 있으므로, 오늘 이미 보냈으면 다시 보내지 않는다
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and not dry:
+        sent = history[(history["date"] == today) & (history["source"] == "live")]
+        if len(sent):
+            print("오늘은 이미 보냈어요. 이번 예약 실행은 건너뜁니다.")
+            return 0
     history = history[history["date"] != today]
 
     # 4) 유튜브 댓글 (키가 있을 때만)
