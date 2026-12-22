@@ -1003,6 +1003,7 @@ def grade_heatmap(ax, h: pd.DataFrame, assets: list[dict], dates: list, title: s
 
 
 REVIEW_FRAMES: list[tuple[str, pd.DataFrame, dict]] = []
+REVIEW_STATS: list[dict] = []   # 대상·방향·등급별 성적 (제안 만들 때 씀)
 
 
 def review_png(today: dt.date) -> bytes:
@@ -1071,6 +1072,12 @@ def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date,
                         continue
                     avg = np.mean([r for r, _ in rets])
                     good = np.mean([(r > 0) if side == "buy" else (r < 0) for r, _ in rets])
+                    if n == horizons[0]:
+                        REVIEW_STATS.append({
+                            "name": a["name"], "side": side, "grade": g, "days": len(ds),
+                            "avg": float(avg), "hit": float(good),
+                            "deep": sum(m is not None and m <= -0.15 for _, m in rets)
+                            if side == "buy" else 0})
                     parts.append(f"{n // 7}주 뒤 평균 {avg:+.1%}, 맞은 비율 {good:.0%}")
                     if side == "buy" and n == horizons[0]:
                         deep = sum(m is not None and m <= -0.15 for _, m in rets)
@@ -1080,6 +1087,56 @@ def review(cfg: dict, prices: dict, index_sent: dict, today: dt.date,
         lines.append("")
     lines.append("맞은 비율: 매수 신호는 그 뒤 올랐으면, 매도 신호는 그 뒤 내렸으면 맞은 것으로 셈")
     return "\n".join(lines)
+
+
+def review_suggestions(days: int) -> list[str]:
+    """성적표를 보고 기준 조정 제안을 만든다. 기준은 바꾸지 않는다."""
+    out = []
+    per_year = 365 / days
+    for s in REVIEW_STATS:
+        side = "매수" if s["side"] == "buy" else "매도"
+        what = f"{s['name']} {side} {GRADES[s['grade']]}"
+        yearly = s["days"] * per_year
+        if s["grade"] == 1 and yearly > 120:
+            out.append(f"{what}이 1년에 약 {yearly:.0f}일로 잦아요. "
+                       f"[{s['side']}] rsi_ok 나 공포·탐욕 1점 기준을 한 단계 엄격하게 해 볼 만해요.")
+        if s["days"] >= 10 and s["hit"] < 0.5:
+            out.append(f"{what} 뒤 4주 맞은 비율이 {s['hit']:.0%}로 낮아요 ({s['days']}일). "
+                       "이 등급이 나오는 기준을 높여 볼 만해요.")
+        if s["grade"] == 2 and s["days"] >= 5 and s["hit"] < 0.6:
+            out.append(f"{what} 뒤 4주 맞은 비율이 {s['hit']:.0%}예요. "
+                       "[turn] rsi_rebound 를 5→7로 올려 반등 확인을 더 엄격하게 해 볼 만해요.")
+        if s["side"] == "buy" and s["days"] >= 10 and s["deep"] / s["days"] > 0.25:
+            out.append(f"{what} 뒤 4주 안에 15% 넘게 더 빠진 날이 {s['deep']}일이에요. "
+                       "떨어지는 칼날 조건을 더 엄격하게 해 볼 만해요.")
+    return out or ["지금 기준을 바꿀 만한 뚜렷한 문제는 보이지 않아요."]
+
+
+def recent_live(cfg: dict, prices: dict, today: dt.date, days: int = 31) -> list[str]:
+    """지난 한 달 실제로 보낸 알림 기록과 그 뒤 가격 변화."""
+    h = load_history()
+    if h.empty:
+        return ["지난 한 달 실제 알림 기록이 아직 없어요."]
+    h = h[(h["source"] == "live") & (h["date"] >= today - dt.timedelta(days=days))]
+    if h.empty:
+        return ["지난 한 달 실제 알림 기록이 아직 없어요."]
+    lines = [f"[지난 {days}일 실제 알림] {h['date'].min():%m/%d}~{h['date'].max():%m/%d}, {h['date'].nunique()}일 기록"]
+    for a in cfg["assets"]:
+        sub = h[h["key"] == a["key"]].sort_values("date")
+        df = prices.get(a["key"])
+        if sub.empty or df is None:
+            continue
+        last = float(df["Close"].iloc[-1])
+        bits = []
+        for side, label in (("buy", "매수"), ("sell", "매도")):
+            for g in (2, 1):
+                ds = sub[sub[side] == g]
+                if ds.empty:
+                    continue
+                chg = np.mean([last / float(p) - 1 for p in ds["price"]])
+                bits.append(f"{label} {GRADES[g]} {len(ds)}일(그 뒤 지금까지 평균 {chg:+.1%})")
+        lines.append(f"  {a['name']}: " + (", ".join(bits) if bits else "모두 대기"))
+    return lines
 
 
 def describe_change(prev: tuple[int, int] | None, now: tuple[int, int]) -> str:
@@ -1152,6 +1209,10 @@ def main() -> int:
                                 for pth in paths)
         else:
             text = review(cfg, prices, index_sent, today)
+            days = int(os.environ.get("REVIEW_DAYS") or 365)
+            text = ("\n".join(recent_live(cfg, prices, today)) + "\n\n" + text
+                    + "\n\n[조정 제안] 기준은 바꾸지 않았어요. 바꾸려면 말씀해 주세요.\n"
+                    + "\n".join(f"• {x}" for x in review_suggestions(days)))
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         (OUT_DIR / f"swing_review_{today:%y.%m.%d}.txt").write_text(text, encoding="utf-8")
         png = review_png(today)
@@ -1161,6 +1222,20 @@ def main() -> int:
             print("REVIEW_PNG_BASE64_BEGIN")
             print(base64.b64encode(png).decode())
             print("REVIEW_PNG_BASE64_END")
+        if os.environ.get("REVIEW_SEND") == "1" and not dry:
+            head = f"📋 스윙 신호 월간 성적표 · {today:%m/%d}"
+            chunk, chunks = head, []
+            for line in text.split("\n"):   # 텔레그램 한 메시지 4096자 제한
+                if len(chunk) + len(line) + 1 > 3800:
+                    chunks.append(chunk)
+                    chunk = ""
+                chunk += ("\n" if chunk else "") + line
+            chunks.append(chunk)
+            for c in chunks:
+                tg_send("sendMessage", {"text": c, "disable_web_page_preview": "true"})
+            tg_send("sendPhoto", {"caption": "지난 1년 등급 (지금 기준으로 다시 계산)"},
+                    {"photo": (f"swing_review_{today:%y.%m.%d}.png", png, "image/png")})
+            print("성적표 전송 완료")
         return 0
 
     # 3) 기록 불러오기 (비었으면 과거 다시 계산)
