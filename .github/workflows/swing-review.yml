@@ -1,0 +1,90 @@
+name: Swing Monthly Review
+
+# 매달 22일 저녁, 지난 1년을 지금 기준으로 다시 계산한 성적표와
+# 지난 한 달 실제 알림 기록, 기준 조정 제안을 텔레그램으로 보낸다.
+# 기준(swing_config.toml)은 바꾸지 않는다. 바꿀지는 성적표를 보고 직접 정한다.
+on:
+  schedule:
+    # KST 19:33 = UTC 10:33. 예약이 가끔 빠져서 KST 20:11 에 한 번 더 걸어 두고,
+    # 이번 달에 이미 보냈으면 두 번째는 보내지 않는다.
+    - cron: "33 10 22 * *"
+    - cron: "11 11 22 * *"
+  workflow_dispatch:      # 버튼으로 바로 성적표 받기
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swing-review
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: This month
+        id: month
+        run: echo "m=$(TZ=Asia/Seoul date +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Already sent this month?
+        id: sent
+        uses: actions/cache/restore@v4
+        with:
+          path: .review-sent
+          key: swing-review-sent-${{ steps.month.outputs.m }}
+          lookup-only: true
+
+      - name: Skip if already sent
+        if: github.event_name == 'schedule' && steps.sent.outputs.cache-hit == 'true'
+        run: echo "이번 달 성적표는 이미 보냈어요. 건너뜁니다."
+
+      - name: Checkout
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+
+      - name: Install Korean fonts
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-nanum
+          sudo fc-cache -fv
+
+      - name: Set up Python
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        run: pip install yfinance matplotlib requests
+
+      # 매일 알림이 쌓아 둔 실제 등급 기록 (읽기만 함)
+      - name: Restore signal history
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: swing-history-${{ github.run_id }}
+          restore-keys: swing-history-
+
+      - name: Make and send report
+        if: github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REVIEW: "1"
+          REVIEW_SEND: "1"
+          REVIEW_DAYS: "365"
+          DRY_RUN: "0"
+        run: python swing_signals.py
+
+      - name: Mark this month as sent
+        if: success() && (github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true')
+        run: mkdir -p .review-sent && date > .review-sent/sent.txt
+
+      - name: Remember this month
+        if: success() && (github.event_name != 'schedule' || steps.sent.outputs.cache-hit != 'true')
+        uses: actions/cache/save@v4
+        with:
+          path: .review-sent
+          key: swing-review-sent-${{ steps.month.outputs.m }}
