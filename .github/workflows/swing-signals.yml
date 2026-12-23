@@ -18,6 +18,10 @@ on:
         description: "기준 점검: 지난 1년을 지금 기준으로 다시 계산한 성적표만 만들기 (보내지 않음)"
         type: boolean
         default: false
+      once:
+        description: "오늘 이미 보냈으면 건너뛰기 (매일 깨워 주는 예약 작업이 씀)"
+        type: boolean
+        default: false
   pull_request:           # 코드 고칠 때 시험 실행 (보내지 않고 결과 파일만)
     paths:
       - swing_signals.py
@@ -27,8 +31,10 @@ on:
 permissions:
   contents: write   # 60일 제한을 막는 날짜 파일을 올릴 때만 씀
 
+# 같은 때 두 번 깨워져도 차례로 돌게 해서, 뒤의 실행이 앞의 기록을 보고 건너뛰게 한다.
 concurrency:
   group: swing-signals-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   signals:
@@ -69,6 +75,7 @@ jobs:
           DRY_RUN_PRINT_IMAGE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run || inputs.review) && '1' || '0' }}
           REVIEW: ${{ inputs.review && '1' || '0' }}
+          ONCE_PER_DAY: ${{ (github.event_name == 'schedule' || inputs.once) && '1' || '0' }}
         run: python swing_signals.py
 
       # 시험 실행 기록은 진짜 기록에 섞지 않는다.
@@ -91,7 +98,7 @@ jobs:
       # 공개 저장소는 60일 동안 변경이 없으면 깃허브가 예약 실행을 끈다.
       # 예약 실행 때, 마지막 변경이 40일 넘었으면 날짜 파일 하나를 올려 '활동'을 남긴다.
       - name: Keep schedule alive
-        if: always() && github.event_name == 'schedule'
+        if: always() && (github.event_name == 'schedule' || inputs.once)
         run: |
           last=$(git log -1 --format=%ct)
           days=$(( ($(date +%s) - last) / 86400 ))
